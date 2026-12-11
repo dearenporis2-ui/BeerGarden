@@ -119,6 +119,21 @@ section{padding:96px 0}
 .show-art{background-size:cover;background-position:center}
 .show-art.has-img svg{display:none}
 .artimg{position:absolute;inset:0;background-size:cover;background-position:center}
+.seq{position:relative;height:420vh;padding:0;background:var(--bg-void);border-bottom:1px solid var(--border-hairline)}
+.seq__sticky{position:sticky;top:var(--hdr,64px);height:calc(100vh - var(--hdr,64px));height:calc(100svh - var(--hdr,64px));overflow:hidden}
+.seq canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.seq__shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(0deg,rgba(11,14,16,.7),transparent 48%),linear-gradient(90deg,rgba(11,14,16,.4),transparent 58%)}
+.seq__caps{position:absolute;left:0;right:0;bottom:12vh;width:min(1180px,100% - 40px);margin-inline:auto;height:0}
+.seq__cap{position:absolute;left:0;bottom:0;margin:0;max-width:11ch;font:700 clamp(2.4rem,7.5vw,5.8rem)/.98 var(--display);letter-spacing:-.045em;text-shadow:0 2px 28px rgba(0,0,0,.55);opacity:0;transform:translateY(18px);transition:opacity .5s var(--ease),transform .6s var(--ease)}
+.seq__cap.on{opacity:1;transform:none}
+.seq__hint{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);font:500 .72rem var(--mono);letter-spacing:.2em;color:var(--text-primary);text-shadow:0 1px 8px rgba(0,0,0,.6);transition:opacity .4s}
+.seq__hint::after{content:"";display:block;width:1px;height:26px;margin:8px auto 0;background:var(--accent-amber)}
+.seq__hint.gone{opacity:0}
+.seq__load{position:absolute;inset:0;display:grid;place-content:center;background:var(--bg-void);font:500 .78rem var(--mono);letter-spacing:.14em;color:var(--text-muted);transition:opacity .4s}
+.seq__load.done{opacity:0;pointer-events:none}
+.seq__bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(247,246,242,.15)}
+.seq__bar i{display:block;height:100%;width:0;background:var(--accent-amber)}
+@media(max-width:640px){.seq{height:320vh}.seq__caps{bottom:14vh}}
 /* 5. Menu & Filter Grid */
 .tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;border-bottom:1px solid var(--border-hairline)}
 .tabs::-webkit-scrollbar{display:none}
@@ -265,6 +280,17 @@ details.sim summary{cursor:pointer;font:500 .78rem var(--mono);color:var(--text-
     </div>
   </div>
 
+  <section id="sequence" class="seq" aria-label="Scroll animation: a bottle bursts into a splash of colour">
+    <div class="seq__sticky" id="seqSticky">
+      <canvas id="seqCv" role="img" aria-label="A beer bottle with a splash of liquid, animated as you scroll"></canvas>
+      <div class="seq__shade"></div>
+      <div class="seq__caps" id="seqCaps" aria-hidden="true"></div>
+      <div class="seq__hint" id="seqHint" aria-hidden="true">Scroll</div>
+      <div class="seq__load" id="seqLoad" role="status">Loading animation…</div>
+      <div class="seq__bar" aria-hidden="true"><i id="seqBar"></i></div>
+    </div>
+  </section>
+
   <section id="menu">
     <div class="visitbg pattern" id="menuBg" aria-hidden="true"></div>
     <div class="wrap">
@@ -366,6 +392,8 @@ const APP_CONFIG={
   currency:'SCR',
   /* Image files sit in the same folder as index.html. Missing files are skipped. */
   images:{hero:'hero.jpg',visit:'visit.jpg'},
+  /* Scroll animation: folder next to index.html holding frame_001.webp ... frame_090.webp. Change dir/count here if you rename or add frames. */
+  frames:{dir:'Scroll triggered/',prefix:'frame_',pad:3,count:90,ext:'webp'},
   /* Visit section background: 'pattern' tiles the image at its natural size (or visitTile, e.g. '300px'); 'cover' stretches it to fill (zoomed). */
   visitBg:'pattern',visitTile:'auto'
 };
@@ -375,6 +403,8 @@ const APP_CONFIG={
    cat: imports | local | wine | bucket
    ============================================================ */
 const STORE={
+  /* Scroll animation captions: [from, to, text], where from/to are 0 to 1 of the scroll through the section */
+  sequence:[[.02,.3,'Cold from the first pour.'],[.38,.66,'A splash of colour.'],[.76,1,'Pull up a seat.']],
   categories:[['all','All Pours'],['imports','German & Imports'],['local','Local & Draft'],['wine','Wines & Spritz'],['bucket','Group Buckets']],
   drinks:[
     {id:'d1',name:'Paulaner Hefe-Weissbier',origin:'GERMANY',abv:5.5,size:'500ml Stein',note:'Banana, clove and soft wheat.',price:140,cat:'imports',staff:true},
@@ -686,6 +716,31 @@ mobileLinks.forEach(link=>link.addEventListener('click',()=>closeMobileMenu(fals
 mobileMenu.addEventListener('click',e=>{if(e.target===mobileMenu)closeMobileMenu()});
 document.addEventListener('keydown',e=>{if(mobileToggle.getAttribute('aria-expanded')!=='true')return;if(e.key==='Escape'){e.preventDefault();closeMobileMenu();return}if(e.key==='Tab'){const first=mobileLinks[0],last=mobileLinks[mobileLinks.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}});
 addEventListener('resize',()=>{if(innerWidth>760)closeMobileMenu(false)},{passive:true});
+
+/* ---------- scroll-triggered frame sequence (canvas, scrubbed by scroll) ---------- */
+(function(){
+ const C=APP_CONFIG.frames,sec=$('#sequence'),sticky=$('#seqSticky'),cv=$('#seqCv'),ctx=cv.getContext('2d'),hdr=$('.hdr'),bar=$('#seqBar'),hint=$('#seqHint'),clamp=v=>Math.min(1,Math.max(0,v));
+ const caps=STORE.sequence.map(c=>{const e=document.createElement('p');e.className='seq__cap';e.textContent=c[2];$('#seqCaps').appendChild(e);return{e,a:c[0],b:c[1]}});
+ const url=i=>encodeURI(C.dir)+C.prefix+String(i+1).padStart(C.pad,'0')+'.'+C.ext;
+ const imgs=[];let cur=0,tgt=0,raf=0,started=false;
+ const find=i=>{for(let k=i;k>=0;k--)if(imgs[k])return imgs[k];for(let k=i+1;k<C.count;k++)if(imgs[k])return imgs[k];return null};
+ const draw=()=>{const im=find(Math.round(cur));if(!im)return;const W=cv.width,H=cv.height,s=Math.max(W/im.naturalWidth,H/im.naturalHeight),w=im.naturalWidth*s,h=im.naturalHeight*s;ctx.drawImage(im,(W-w)/2,(H-h)/2,w,h)};
+ const size=()=>{document.documentElement.style.setProperty('--hdr',hdr.offsetHeight+'px');const d=Math.min(devicePixelRatio||1,2),w=Math.round(sticky.clientWidth*d),h=Math.round(sticky.clientHeight*d);if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}draw()};
+ const progress=()=>{const r=sec.getBoundingClientRect(),span=r.height-sticky.clientHeight;return span>0?clamp((hdr.offsetHeight-r.top)/span):0};
+ const step=()=>{raf=0;const p=progress();tgt=p*(C.count-1);cur=RM.matches?tgt:cur+(tgt-cur)*.2;if(Math.abs(tgt-cur)<.02)cur=tgt;draw();caps.forEach(c=>c.e.classList.toggle('on',p>=c.a&&p<=c.b));bar.style.width=(p*100)+'%';hint.classList.toggle('gone',p>.03);if(cur!==tgt)raf=requestAnimationFrame(step)};
+ const wake=()=>{if(!raf)raf=requestAnimationFrame(step)};
+ const load=i=>new Promise(res=>{const im=new Image();im.decoding='async';im.onload=()=>{imgs[i]=im;res(true)};im.onerror=()=>res(false);im.src=url(i)});
+ async function start(){
+  if(started)return;started=true;
+  if(!await load(0)){sec.hidden=true;console.info('Scroll animation hidden: first frame not found at "'+url(0)+'". Check APP_CONFIG.frames.');return}
+  $('#seqLoad').classList.add('done');size();cur=tgt=progress()*(C.count-1);wake();
+  let next=1;const worker=async()=>{while(next<C.count){await load(next++);draw()}};
+  await Promise.all([1,2,3,4,5,6].map(worker));wake();
+ }
+ const io=new IntersectionObserver(es=>{if(es[0].isIntersecting){io.disconnect();start()}},{rootMargin:'1500px 0px'});io.observe(sec);
+ addEventListener('scroll',wake,{passive:true});addEventListener('resize',()=>{size();wake()});
+ document.documentElement.style.setProperty('--hdr',hdr.offsetHeight+'px');
+})();
 
 /* ---------- init ---------- */
 renderGrid();renderSess();renderBook();renderStatus();
