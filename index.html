@@ -393,7 +393,7 @@ const APP_CONFIG={
   /* Image files sit in the same folder as index.html. Missing files are skipped. */
   images:{hero:'hero.jpg',visit:'visit.jpg'},
   /* Scroll animation: folder next to index.html holding frame_001.webp ... frame_090.webp. Change dir/count here if you rename or add frames. */
-  frames:{dir:'Scroll triggered/',prefix:'frame_',pad:3,count:90,ext:'webp'},
+  frames:{dir:'Scroll triggerd/',prefix:'frame_',pad:3,count:90,ext:'webp'},
   /* Visit section background: 'pattern' tiles the image at its natural size (or visitTile, e.g. '300px'); 'cover' stretches it to fill (zoomed). */
   visitBg:'pattern',visitTile:'auto'
 };
@@ -740,6 +740,23 @@ addEventListener('resize',()=>{if(innerWidth>760)closeMobileMenu(false)},{passiv
  const io=new IntersectionObserver(es=>{if(es[0].isIntersecting){io.disconnect();start()}},{rootMargin:'1500px 0px'});io.observe(sec);
  addEventListener('scroll',wake,{passive:true});addEventListener('resize',()=>{size();wake()});
  document.documentElement.style.setProperty('--hdr',hdr.offsetHeight+'px');
+})();
+
+/* ---------- smooth (inertial) scrolling for mouse wheel / trackpad on desktop ---------- */
+/* SMOOTHNESS: lower = longer, softer glide (try 4 to 10). Touch screens keep their native momentum. */
+(function(){
+ const SMOOTHNESS=7;
+ if(RM.matches||!matchMedia('(hover:hover) and (pointer:fine)').matches)return;
+ const de=document.documentElement,clamp=v=>Math.min(Math.max(0,de.scrollHeight-innerHeight),Math.max(0,v));
+ let cur=scrollY,tgt=scrollY,own=scrollY,raf=0,last=0;
+ const blocked=el=>{if(document.querySelector('.mobile-menu.is-open'))return true;for(let n=el;n&&n!==document.body&&n!==de;n=n.parentElement){if(['TEXTAREA','IFRAME','SELECT'].includes(n.tagName))return true;const o=getComputedStyle(n).overflowY;if((o==='auto'||o==='scroll')&&n.scrollHeight>n.clientHeight+1)return true}return false};
+ const frame=t=>{raf=0;const dt=Math.min(.05,(t-last)/1000||.016);last=t;cur+=(tgt-cur)*(1-Math.exp(-dt*SMOOTHNESS));if(Math.abs(tgt-cur)<.3)cur=tgt;own=cur;if(Math.abs(scrollY-cur)>.01)scrollTo({top:cur,behavior:'instant'});if(cur!==tgt)raf=requestAnimationFrame(frame)};
+ const run=()=>{if(!raf){last=performance.now();raf=requestAnimationFrame(frame)}};
+ addEventListener('wheel',e=>{if(e.ctrlKey||!e.deltaY||Math.abs(e.deltaX)>Math.abs(e.deltaY)||blocked(e.target))return;e.preventDefault();if(!raf){cur=tgt=scrollY}tgt=clamp(tgt+e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?innerHeight:1));run()},{passive:false});
+ /* scrolls we didn't cause (keyboard, scrollbar drag, scrollIntoView): follow them instead of fighting */
+ addEventListener('scroll',()=>{if(Math.abs(scrollY-own)>2){cur=tgt=own=scrollY}},{passive:true});
+ /* #anchor links glide with the same easing */
+ document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a||e.defaultPrevented||e.metaKey||e.ctrlKey||e.shiftKey||e.button)return;const id=a.getAttribute('href');if(id.length<2)return;const el=document.getElementById(decodeURIComponent(id.slice(1)));if(!el)return;e.preventDefault();if(!raf){cur=tgt=scrollY}tgt=clamp(el.getBoundingClientRect().top+scrollY-(parseFloat(getComputedStyle(de).scrollPaddingTop)||0));history.replaceState(null,'',id);run()});
 })();
 
 /* ---------- init ---------- */
